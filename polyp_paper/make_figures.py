@@ -85,7 +85,7 @@ def fig_matched_size(E, out):
 def fig_sizeswap(X, E, out):
     d = X["sizeswap"]
     if d is None: return False
-    d = d[d.run.str.contains("A_base")] if d.run.str.contains("A_base").any() else d
+    d = d[d.run.str.match(r"^A_base_s\d+$")] if d.run.str.match(r"^A_base_s\d+$").any() else d   # exact "A_base_s0": "contains" also caught A_base_zoom_s0 / A_base_zoom_match_s0 and mixed three models
     fig, ax = plt.subplots(1, 2, figsize=(12, 4.2)); kn("## 2. Size counterfactuals (base, Protocol A)")
     kn("| set | mode | factor | n | mean Dice | share empty | median polyp area % |"); kn("|---|---|---|---|---|---|---|")
     for s, mode in (("Kvasir120", "shrink"), ("ColonDB", "zoom"), ("ETIS", "zoom")):
@@ -136,7 +136,7 @@ def fig_failure(E, out):
 def fig_views(X, out):
     d = X["views"]
     if d is None: return False
-    d = d[d.run.str.contains("A_base")] if d.run.str.contains("A_base").any() else d
+    d = d[d.run.str.match(r"^A_base_s\d+$")] if d.run.str.match(r"^A_base_s\d+$").any() else d   # exact "A_base_s0": "contains" also caught A_base_zoom_s0 / A_base_zoom_match_s0 and mixed three models
     front = ["single", "single_flips", "ensemble", "ensemble_flips"]; clean = ["ensemble_flips", "ensemble_flips+keep_largest", "ensemble_flips+min_area", "ensemble_flips+peak_gate", "ensemble_flips+hysteresis", "ensemble_flips+consensus"]
     sets = [s for s in ("Kvasir120", "ClinicDB612", "ColonDB", "ETIS") if s in set(d.dataset)]
     fig, ax = plt.subplots(2, 3, figsize=(15, 7)); kn("## 4. Accuracy frontier and mask clean-up (base, Protocol A)"); kn("| config | " + " | ".join(f"{s} Dice / HD95diag% / regions" for s in sets) + " |"); kn("|---|" + "---|" * len(sets))
@@ -163,7 +163,7 @@ def fig_views(X, out):
 def fig_zoom(X, out):
     d = X["zoom"]
     if d is None: return False
-    d = d[d.run.str.contains("A_base")] if d.run.str.contains("A_base").any() else d
+    d = d[d.run.str.match(r"^A_base_s\d+$")] if d.run.str.match(r"^A_base_s\d+$").any() else d   # exact "A_base_s0": "contains" also caught A_base_zoom_s0 / A_base_zoom_match_s0 and mixed three models
     d = d.assign(bin=d.gt_frac.map(binlab)); sets = [s for s in ("ClinicDB612", "ColonDB", "ETIS", "Kvasir120") if s in set(d.dataset)]; names = [b[2] for b in BINS]
     fig, ax = plt.subplots(1, 3, figsize=(15, 4)); kn("## 5. Zoom cascade vs plain final map (base, Protocol A)"); kn("| set | n | Dice raw | Dice zoom | share triggered | empty raw | empty zoom | Dice <1% raw -> zoom (n) |"); kn("|---|---|---|---|---|---|---|---|")
     for k, s in enumerate(sets):
