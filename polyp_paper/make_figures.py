@@ -253,11 +253,12 @@ def _polypgen_one(d, out, pr):
     cfgs = [c for c in ("raw", "consensus", "peak_gate", "zoom", "zoom+consensus") if c in set(d.config)]
     fig, ax = plt.subplots(1, 3, figsize=(16, 4.2)); kn(f"## 9. PolypGen, model trained under Protocol {pr} (zero-shot, research-only data; cite the three PolypGen papers)")
     s = d[d.kind == "single"]; cs = sorted(s.dataset.unique()); w = .8 / len(cfgs)
-    kn("| centre (single frames) | n | " + " | ".join(f"Dice {c}" for c in cfgs) + " |"); kn("|---|---|" + "---|" * len(cfgs))
+    kn("Dice is the mean over frames whose ground truth is non-empty AFTER loading (the PolypGen reader shrinks pictures to max side 768 and masks with nearest-neighbour, which can erase tiny masks). n = frames with GT / all frames.")
+    kn("| centre (single frames) | n with GT / all | " + " | ".join(f"Dice {c}" for c in cfgs) + " |"); kn("|---|---|" + "---|" * len(cfgs))
     for i, c in enumerate(cfgs):
         ax[0].bar(np.arange(len(cs)) + i * w, [s[(s.dataset == k) & (s.config == c)].dice.mean() for k in cs], w, label=c)
-    for k in cs: kn(f"| {k} | {int((s[(s.dataset == k) & (s.config == cfgs[0])]).shape[0])} | " + " | ".join(f"{s[(s.dataset == k) & (s.config == c)].dice.mean():.3f}" for c in cfgs) + " |")
-    kn(f"| all single frames | {int((s.config == cfgs[0]).sum())} | " + " | ".join(f"{s[s.config == c].dice.mean():.3f}" for c in cfgs) + " |")
+    for k in cs: kn(f"| {k} | {int(s[(s.dataset == k) & (s.config == cfgs[0])].dice.notna().sum())} / {int((s[(s.dataset == k) & (s.config == cfgs[0])]).shape[0])} | " + " | ".join(f"{s[(s.dataset == k) & (s.config == c)].dice.mean():.3f}" for c in cfgs) + " |")
+    kn(f"| all single frames | {int(s[s.config == cfgs[0]].dice.notna().sum())} / {int((s.config == cfgs[0]).sum())} | " + " | ".join(f"{s[s.config == c].dice.mean():.3f}" for c in cfgs) + " |")
     ax[0].set_xticks(np.arange(len(cs)) + .4); ax[0].set_xticklabels(cs); ax[0].set_ylabel("mean Dice"); ax[0].legend(fontsize=7); ax[0].set_title("Centres C1-C6, single frames", fontsize=10); ax[0].grid(alpha=.3, axis="y")
     q = d[d.kind == "seq_pos"]; seqs = sorted(q.dataset.unique(), key=lambda t: int("".join(ch for ch in t if ch.isdigit())))
     if len(q): ax[1].bar(range(len(seqs)), [q[(q.dataset == k) & (q.config == "raw")].dice.mean() for k in seqs], color="#4c72b0"); ax[1].set_xticks(range(len(seqs))); ax[1].set_xticklabels([t.replace("seq", "") for t in seqs], fontsize=6); ax[1].set_xlabel("positive sequence"); ax[1].set_ylabel("mean Dice (raw)"); ax[1].set_title("Positive sequences (each bar = one video)", fontsize=10); ax[1].grid(alpha=.3, axis="y")
