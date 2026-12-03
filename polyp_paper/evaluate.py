@@ -93,11 +93,13 @@ def main():
     ap.add_argument("--scales", default="1.0", help="comma list of input-size multipliers for multi-scale TTA, e.g. 1.0,1.25,1.5")
     ap.add_argument("--ens_with", nargs="*", default=[], help="other variants whose fold models join the ensemble (needs --thr number)")
     ap.add_argument("--tag", default="", help="output folder name instead of the variant name")
+    ap.add_argument("--allow_partial", action="store_true", help="smoke tests only: allow fewer than 5 fold checkpoints")
     a = ap.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     base = os.path.join(a.runs, a.protocol, a.variant, f"seed{a.seed}")
     run_dirs = sorted(d for d in glob.glob(os.path.join(base, "fold*")) if os.path.exists(os.path.join(d, "best.pt")))
     assert run_dirs, f"no trained folds in {base}"
+    assert a.allow_partial or a.limit or len(run_dirs) == 5, f"only {len(run_dirs)} of 5 fold checkpoints in {base}: an incomplete ensemble is not allowed (--allow_partial for smoke tests)"
     for v2 in a.ens_with:
         run_dirs += sorted(d for d in glob.glob(os.path.join(a.runs, a.protocol, v2, f"seed{a.seed}", "fold*")) if os.path.exists(os.path.join(d, "best.pt")))
     assert not a.ens_with or a.thr != "auto", "--ens_with needs a fixed --thr (the out-of-fold files of different variants may have different sizes)"
@@ -118,6 +120,8 @@ def main():
                 prob, th = predict_prob(models, im, dev, not a.no_tta, scales)
                 pf = cv2.resize(prob, (gt.shape[1], gt.shape[0]), interpolation=cv2.INTER_LINEAR); pred = pf > thr
                 r = prf(pred, gt); r["hd95"] = hd95(pred, gt); r.update(failure_columns(pred, gt))
+                for tt in (0.45, 0.50):          # same map at two FIXED thresholds: separates the effect of a method from the effect of its own OOF threshold
+                    r[f"dice_t{int(round(tt * 100))}"] = prf(pf > tt, gt)["dice"]
                 if a.pranet_metric:
                     r["pn_dice"], r["pn_iou"] = pranet_dice_iou(pf, gt)
                 if a.fallback > 0:
@@ -135,7 +139,7 @@ def main():
     summ = {}
     for d in sorted({r["dataset"] for r in rows}):
         rr = [r for r in rows if r["dataset"] == d]
-        summ[d] = {m: float(np.nanmean([r[m] for r in rr])) for m in ("dice", "iou", "precision", "recall", "f2", "hd95", "hd95_diag", "empty", "no_overlap", "n_pred_comp", "pn_dice", "pn_iou", "fb_dice", "fb_hd95", "was_empty") if m in rr[0]} | {"n": len(rr)}
+        summ[d] = {m: float(np.nanmean([r[m] for r in rr])) for m in ("dice", "iou", "precision", "recall", "f2", "hd95", "hd95_diag", "empty", "no_overlap", "n_pred_comp", "pn_dice", "pn_iou", "fb_dice", "fb_hd95", "was_empty", "dice_t45", "dice_t50") if m in rr[0]} | {"n": len(rr)}
     json.dump(dict(thr=thr, oof_sweep=sweep, n_models=len(models), tta=not a.no_tta, summary=summ, seconds=time.time() - t0), open(os.path.join(out, "summary.json"), "w"), indent=1)
     print(json.dumps(summ, indent=1))
 

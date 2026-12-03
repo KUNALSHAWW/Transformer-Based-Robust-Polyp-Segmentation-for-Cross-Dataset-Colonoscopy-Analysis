@@ -140,6 +140,7 @@ def main():
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     run_dirs = sorted(d for d in glob.glob(os.path.join(a.runs, a.protocol, a.variant, f"seed{a.seed}", "fold*")) if os.path.exists(os.path.join(d, "best.pt")))
     assert run_dirs, f"no trained folds for {a.protocol}/{a.variant}/seed{a.seed} under {a.runs}"
+    assert a.limit or len(run_dirs) == 5, f"only {len(run_dirs)} of 5 fold checkpoints for {a.protocol}/{a.variant}/seed{a.seed}: an incomplete ensemble is not allowed"
     thr = oof_threshold(run_dirs)[0] if a.thr == "auto" else float(a.thr)
     models = load_models(run_dirs, dev)
     out = os.path.join(a.out, a.exp, a.tag or f"{a.protocol}_{a.variant}_s{a.seed}"); os.makedirs(out, exist_ok=True)

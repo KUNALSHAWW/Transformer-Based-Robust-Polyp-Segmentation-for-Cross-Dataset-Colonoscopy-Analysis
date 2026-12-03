@@ -42,7 +42,7 @@ def morph(gt, r_px):
 
 def lesion_stats(pred, gt):
     """connected-component lesion statistics of one prediction"""
-    lab, n = ndimage.label(pred)
+    lab, n = ndimage.label(pred, structure=np.ones((3, 3), int))      # 8-connected, as in metrics.n_components
     inter = (pred & gt)
     hit = np.unique(lab[inter]) if inter.any() else np.array([], int)
     fp = n - len(hit[hit > 0])
@@ -127,7 +127,7 @@ def main():
             e = x[f"empty_s{sc}"] == 1; w = (~e) & (x[f"any_overlap_s{sc}"] == 0); det = x[(~e) & (~w)]
             kn(f"| {s_} | {nm} | {len(x)} | {100 * e.mean():.0f} | {100 * w.mean():.0f} | {100 * ((det.dice < .5).sum()) / len(x):.0f} | {100 * (((det.dice >= .5) & (det.dice < .8)).sum()) / len(x):.0f} | {100 * ((det.dice >= .8).sum()) / len(x):.0f} | - |")
     # 3 lesion level
-    kn(); kn("## D3. Lesion-level view (mean over seeds): recall any overlap, recall IoU>=0.5, false-positive components per picture, pictures with any false component %")
+    kn(); kn("## D3. IMAGE-LEVEL localisation view (NOT lesion-level matching; mean over seeds): any pixel overlap with the whole GT, whole-mask IoU>=0.5, false-positive components (no GT overlap) per picture, pictures with any false component %")
     kn("| set | size | n | recall(any) | recall(IoU>=.5) | FP comp / picture | % pictures with FP comp |"); kn("|---|---|---|---|---|---|---|")
     sd_cols = [str(sd) for sd in a.seeds if f"dice_s{sd}" in d]
     for s_ in SETS:
@@ -177,8 +177,9 @@ def main():
     # 8 ClinicDB sequence structure
     x = d[d.dataset == "ClinicDB612"]; g = x.groupby("cluster").dice; k_ = g.ngroups; n_ = len(x); ssb = (g.size() * (g.mean() - x.dice.mean()) ** 2).sum(); ssw = ((x.dice - g.transform("mean")) ** 2).sum()
     msb, msw = ssb / (k_ - 1), ssw / (n_ - k_); n0 = (n_ - (g.size() ** 2).sum() / n_) / (k_ - 1); icc = (msb - msw) / (msb + (n0 - 1) * msw)
-    ps = [x.loc[x.cluster.isin(rng.choice(x.cluster.unique(), k_)), "dice"].mean() for _ in range(300)]
-    ids = [x.dice.sample(n_, replace=True, random_state=int(rng.integers(1e9))).mean() for _ in range(300)]
+    groups = {c: gg.dice.to_numpy() for c, gg in x.groupby("cluster")}; names_ = list(groups)
+    ps = [np.concatenate([groups[c] for c in rng.choice(names_, len(names_), replace=True)]).mean() for _ in range(5000)]      # clusters resampled WITH replacement, multiplicity kept
+    ids = [rng.choice(x.dice.to_numpy(), n_, replace=True).mean() for _ in range(5000)]
     kn(); kn(f"## D8. ClinicDB612 has {k_} sequences; intraclass correlation of Dice within a sequence = {icc:.2f}; 95% CI of mean Dice: sequence-resampled [{np.percentile(ps, 2.5):.3f},{np.percentile(ps, 97.5):.3f}] vs picture-resampled [{np.percentile(ids, 2.5):.3f},{np.percentile(ids, 97.5):.3f}]")
     # 9 seed disagreement
     if "seed_disagree" in d:

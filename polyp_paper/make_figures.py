@@ -245,13 +245,13 @@ def fig_metric(bundle, out):
 def fig_polypgen(X, out):
     d0 = X["polypgen"]
     if d0 is None: return False
-    for pr in sorted(d0.protocol.unique()):          # never pool models trained under different protocols
-        _polypgen_one(d0[d0.protocol == pr].copy(), out, pr)
+    for (pr, var, sd), g in d0.groupby(["protocol", "variant", "seed"]):          # never pool models trained under different protocols, versions or seeds
+        _polypgen_one(g.copy(), out, f"{pr}_{var}_s{sd}")
 
 
 def _polypgen_one(d, out, pr):
     cfgs = [c for c in ("raw", "consensus", "peak_gate", "zoom", "zoom+consensus") if c in set(d.config)]
-    fig, ax = plt.subplots(1, 3, figsize=(16, 4.2)); kn(f"## 9. PolypGen, model trained under Protocol {pr} (zero-shot, research-only data; cite the three PolypGen papers)")
+    fig, ax = plt.subplots(1, 3, figsize=(16, 4.2)); kn(f"## 9. PolypGen, model {pr} (protocol_version_seed; zero-shot, research-only data; cite the three PolypGen papers)")
     s = d[d.kind == "single"]; cs = sorted(s.dataset.unique()); w = .8 / len(cfgs)
     kn("Dice is the mean over frames whose ground truth is non-empty AFTER loading (the PolypGen reader shrinks pictures to max side 768 and masks with nearest-neighbour, which can erase tiny masks). n = frames with GT / all frames.")
     kn("| centre (single frames) | n with GT / all | " + " | ".join(f"Dice {c}" for c in cfgs) + " |"); kn("|---|---|" + "---|" * len(cfgs))
