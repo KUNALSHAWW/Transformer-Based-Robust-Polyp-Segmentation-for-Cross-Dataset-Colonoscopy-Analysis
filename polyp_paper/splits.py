@@ -106,11 +106,15 @@ if __name__ == "__main__":
     print("tests:", {k: len(v) for k, v in tests.items()})
     folds = make_folds(pool, a.protocol)
     print("fold sizes (train/val):", [(len(t), len(v)) for t, v in folds])
+    vi = [j for _, v in folds for j in v]; assert sorted(vi) == list(range(len(pool))), "the validation parts of the five folds must partition the pool"
+    for t_, v_ in folds: assert not set(t_) & set(v_), "train and validation parts of a fold overlap"
     names = {i["name"] + "|" + i["dataset"] for i in pool}
     for k, v in tests.items():       # a test image must never be in the pool
         bad = [i["name"] for i in v if (i["name"] + "|" + i["dataset"].replace("Kvasir120", "Kvasir").replace("Kvasir100", "Kvasir").replace("ClinicDB612", "ClinicDB").replace("ClinicDB62", "ClinicDB").replace("ClinicDBseq54", "ClinicDB")) in names]
         print(f"  test {k}: {len(v)} images, in training pool: {len(bad)}")
+        assert not bad, f"test set {k} overlaps the training pool: {bad[:5]}"
     if a.protocol == "Bclean":
         va_groups = [{pool[j]['group'] for j in v if pool[j]['group'] is not None} for _, v in folds]
         tr_groups = [{pool[j]['group'] for j in t if pool[j]['group'] is not None} for t, _ in folds]
         print("  sequences shared between a fold's train and val:", [len(a_ & b_) for a_, b_ in zip(va_groups, tr_groups)])
+        assert all(len(a_ & b_) == 0 for a_, b_ in zip(va_groups, tr_groups)), "a sequence is shared between a fold's train and validation part"

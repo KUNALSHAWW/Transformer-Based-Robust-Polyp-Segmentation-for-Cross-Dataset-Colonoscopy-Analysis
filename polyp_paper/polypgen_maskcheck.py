@@ -45,7 +45,7 @@ def main(root, out):
     for it in items(root):
         if it["kind"] not in ("single", "single_nomask", "seq_pos", "seq_empty"):
             continue
-        r = dict(kind=it["kind"], group=it["group"], name=it["name"])
+        r = dict(kind=it["kind"], group=it["group"], name=it["name"], stratum=it["stratum"])   # stratum = frozen analysis group (polypgen.stratum_of; uses the box file for sequence frames)
         im = cv2.imread(it["img"])
         if it["mask"] is None:
             r.update(reason="MISSING_MASK", similar_files=nearby(it)); rows.append(r); continue

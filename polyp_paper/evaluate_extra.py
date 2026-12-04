@@ -8,7 +8,7 @@
 The threshold is the usual one chosen from out-of-fold predictions of the training folds (or --thr). Every setting of the clean-up and zoom steps is the
 FIXED one in CFG below (decided before any test set was looked at for these ideas); change nothing here after seeing results.
 python evaluate_extra.py --exp views --data_root data --protocol A --variant base --seed 0 --runs runs --out eval_x [--limit 3]"""
-import argparse, csv, glob, json, os, time
+import argparse, csv, glob, hashlib, json, os, time
 import cv2, numpy as np, torch
 from splits import get_protocol
 from evaluate import load_models, predict_views, oof_threshold
@@ -111,21 +111,44 @@ def exp_sizeswap(models, dev, thr, sets, limit, zoom_sets=("ColonDB", "ETIS"), *
                 yield dict(dataset=name, image=it["name"], mode=mode, factor=f, rel_area=float(m.mean()), gt_cut=cut, **score(p > thr, m, hd=False))
 
 
-def exp_polypgen(models, dev, thr, items, limit, **_):
+def shrunk_dice(pred, gt, max_side=768):
+    """SENSITIVITY ONLY: Dice after the old reader's shrink (max side 768, nearest neighbour on both masks). The primary number is computed at the original resolution."""
+    if max(gt.shape) <= max_side: return float("nan")
+    f = max_side / max(gt.shape); sz = (int(round(gt.shape[1] * f)), int(round(gt.shape[0] * f)))
+    return prf(cv2.resize(pred.astype(np.uint8), sz, interpolation=cv2.INTER_NEAREST).astype(bool), cv2.resize(gt.astype(np.uint8), sz, interpolation=cv2.INTER_NEAREST).astype(bool))["dice"]
+
+
+def exp_polypgen(models, dev, thr, items, limit, pg_configs=("raw",), **_):
+    """PolypGen. FROZEN primary quantity: config 'raw' (5-fold ensemble x 4 flips, probability map resized bilinearly to the ORIGINAL frame size, fixed OOF threshold),
+    scored against the ORIGINAL-resolution ground truth (no shrink of picture or mask). Extra columns: the same map at the fixed thresholds .45/.50 and the Dice after
+    the old 768-px shrink (sensitivity only). Other configs (consensus, peak_gate, zoom, zoom+consensus) are exploratory and only run if requested with --pg_configs."""
     if limit:
         seen, keep = {}, []
         for it in items:
-            seen[it["kind"]] = seen.get(it["kind"], 0) + 1
-            if seen[it["kind"]] <= limit: keep.append(it)
+            seen[it["stratum"]] = seen.get(it["stratum"], 0) + 1
+            if seen[it["stratum"]] <= limit: keep.append(it)
         items = keep
     for it in items:
-        img, gt = read(it, CFG["pg_max_side"]); H, W = img.shape[:2]
-        V = predict_views(models, img, dev); pg = V.mean((0, 1)); pf = to_native(pg, (H, W)); cl = cleanups(pf, V, thr)
-        pz, trig = zoom_prob(models, img, dev, pg, thr)
-        base = dict(dataset=it["group"], kind=it["kind"], image=it["name"], has_gt=float(gt is not None and gt.any()))
+        img, gt = read(it, 0); H, W = img.shape[:2]                      # original resolution, no shrink
+        if gt is not None: assert gt.shape == (H, W), f"picture/mask size mismatch {it['name']}: {img.shape[:2]} vs {gt.shape}"
+        V = predict_views(models, img, dev); pg = V.mean((0, 1)); pf = to_native(pg, (H, W))
         gt_ = gt if (gt is not None and gt.any()) else None
-        for c, m in (("raw", cl["raw"]), ("consensus", cl["consensus"]), ("peak_gate", cl["peak_gate"]), ("zoom", pz > thr), ("zoom+consensus", pp.consensus(pz > thr, V.reshape(-1, V.shape[2], V.shape[3]) > thr, CFG["eta"], CFG["tau"]))):
-            yield dict(**base, config=c, triggered=trig, **score(m, gt_, hd=gt_ is not None))
+        base = dict(dataset=it["group"], kind=it["kind"], stratum=it["stratum"], image=it["name"], H=H, W=W, has_gt=float(gt_ is not None))
+        for c in pg_configs:
+            if c == "raw": m = pf > thr; trig = 0
+            elif c == "consensus": m = cleanups(pf, V, thr)["consensus"]; trig = 0
+            elif c == "peak_gate": m = cleanups(pf, V, thr)["peak_gate"]; trig = 0
+            else:
+                pz, trig = zoom_prob(models, img, dev, pg, thr)
+                m = pz > thr if c == "zoom" else pp.consensus(pz > thr, V.reshape(-1, V.shape[2], V.shape[3]) > thr, CFG["eta"], CFG["tau"])
+            row = dict(**base, config=c, triggered=trig, **score(m, gt_, hd=gt_ is not None))
+            if c == "raw":
+                for tt, nm in ((0.45, "t45"), (0.50, "t50")):
+                    mt = pf > tt; row["pred_any_" + nm] = float(mt.any())
+                    if gt_ is not None: row["dice_" + nm] = prf(mt, gt_)["dice"]
+                if gt_ is not None: row["dice_shrunk768"] = shrunk_dice(m, gt_)
+                row["pred_frac"] = float(m.mean())
+            yield row
 
 
 # ------------------------------------------------------------------ main
@@ -135,19 +158,20 @@ def main():
     ap.add_argument("--data_root", default="data"); ap.add_argument("--protocol", default="A"); ap.add_argument("--variant", default="base"); ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--runs", default="runs"); ap.add_argument("--out", default="eval_x"); ap.add_argument("--tag", default=""); ap.add_argument("--thr", default="auto")
     ap.add_argument("--limit", type=int, default=0, help="smoke test: first N images per set"); ap.add_argument("--sets", default="", help="comma list of test-set names (default: all of the protocol)")
-    ap.add_argument("--polypgen_root", default=""); ap.add_argument("--zoom_sets", default="ColonDB,ETIS")
+    ap.add_argument("--polypgen_root", default=""); ap.add_argument("--pg_configs", default="raw", help="PolypGen: comma list; the frozen primary analysis uses ONLY raw"); ap.add_argument("--zoom_sets", default="ColonDB,ETIS")
     a = ap.parse_args()
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     run_dirs = sorted(d for d in glob.glob(os.path.join(a.runs, a.protocol, a.variant, f"seed{a.seed}", "fold*")) if os.path.exists(os.path.join(d, "best.pt")))
     assert run_dirs, f"no trained folds for {a.protocol}/{a.variant}/seed{a.seed} under {a.runs}"
     assert a.limit or len(run_dirs) == 5, f"only {len(run_dirs)} of 5 fold checkpoints for {a.protocol}/{a.variant}/seed{a.seed}: an incomplete ensemble is not allowed"
     thr = oof_threshold(run_dirs)[0] if a.thr == "auto" else float(a.thr)
+    ck_sha = {os.path.basename(d): hashlib.sha256(open(os.path.join(d, "best.pt"), "rb").read()).hexdigest() for d in run_dirs}
     models = load_models(run_dirs, dev)
     out = os.path.join(a.out, a.exp, a.tag or f"{a.protocol}_{a.variant}_s{a.seed}"); os.makedirs(out, exist_ok=True)
     t0 = time.time(); rows = []
     if a.exp == "polypgen":
         import polypgen
-        assert a.polypgen_root, "--polypgen_root needed"; src = polypgen.items(a.polypgen_root); fn = lambda: exp_polypgen(models, dev, thr, src, a.limit)
+        assert a.polypgen_root, "--polypgen_root needed"; src = polypgen.items(a.polypgen_root); fn = lambda: exp_polypgen(models, dev, thr, src, a.limit, pg_configs=tuple(a.pg_configs.split(",")))
     else:
         _, tests = get_protocol(a.data_root, a.protocol); sets = {k: v for k, v in tests.items() if not a.sets or k in a.sets.split(",")}
         fn = lambda: {"views": exp_views, "zoom": exp_zoom, "sizeswap": exp_sizeswap}[a.exp](models, dev, thr, sets, a.limit, zoom_sets=tuple(a.zoom_sets.split(",")))
@@ -158,7 +182,7 @@ def main():
     keys = list(dict.fromkeys(k for r in rows for k in r))
     with open(os.path.join(out, "per_image.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, keys); w.writeheader(); w.writerows(rows)
-    json.dump(dict(thr=thr, n_models=len(models), cfg=CFG, rows=len(rows), seconds=time.time() - t0, exp=a.exp, protocol=a.protocol, variant=a.variant, seed=a.seed), open(os.path.join(out, "meta.json"), "w"), indent=1)
+    json.dump(dict(thr=thr, n_models=len(models), ckpt_sha256=ck_sha, cfg=CFG, rows=len(rows), seconds=time.time() - t0, exp=a.exp, protocol=a.protocol, variant=a.variant, seed=a.seed), open(os.path.join(out, "meta.json"), "w"), indent=1)
     # short text summary: mean Dice per set and configuration
     import collections
     g = collections.defaultdict(list)

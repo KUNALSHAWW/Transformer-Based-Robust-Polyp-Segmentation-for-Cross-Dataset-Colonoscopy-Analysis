@@ -73,6 +73,7 @@ def main():
                     worker_init_fn=worker_init, generator=g, pin_memory=dev.type == "cuda", persistent_workers=a.workers > 0)
     vl = DataLoader(PolypDS(va, size=SZ), batch_size=16, num_workers=a.workers)
     model = PolypNet(pretrained=not (a.no_pretrained or a.dry), **mk).to(dev)
+    pre_sha = hashlib.sha256(b"".join(v.detach().cpu().float().numpy().tobytes() for k, v in sorted(model.state_dict().items()) if "encoder." in k)).hexdigest()   # fingerprint of the (pretrained) encoder weights this fold started from
     opt = torch.optim.AdamW(param_groups(model, a.lr_enc, a.lr_dec), weight_decay=1e-5)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=a.epochs, eta_min=1e-7)
     scaler = torch.amp.GradScaler(enabled=amp); ema = EMA(model); crit = SegLoss(size_tversky=fl.get("size_tversky", False), per_image_dice=fl.get("pid_dice", False))
@@ -133,8 +134,8 @@ def main():
     except Exception:
         sha = None
     json.dump(dict(args=vars(a), model_kwargs=mk, flags=fl, best_epoch=best_ep, best_val_dice=best, epochs_run=len(hist), seconds=time.time() - t0, git=sha,
-                   val_names_sha=hashlib.sha256("\n".join(sorted(v["name"] for v in va)).encode()).hexdigest(), n_train=len(tr), n_val=len(va),
-                   versions=dict(torch=torch.__version__, smp=smp.__version__, albumentations=albumentations.__version__, python=sys.version.split()[0]),
+                   pretrained_encoder_sha256=pre_sha, val_names_sha=hashlib.sha256("\n".join(sorted(v["name"] for v in va)).encode()).hexdigest(), n_train=len(tr), n_val=len(va),
+                   versions=dict(torch=torch.__version__, smp=smp.__version__, albumentations=albumentations.__version__, python=sys.version.split()[0], timm=__import__('timm').__version__, numpy=np.__version__, opencv=__import__('cv2').__version__),
                    device=torch.cuda.get_device_name(0) if dev.type == "cuda" else "cpu"), open(os.path.join(run, "manifest.json"), "w"), indent=1)
     print("done", run, "best val dice", round(best, 4), "epoch", best_ep)
 

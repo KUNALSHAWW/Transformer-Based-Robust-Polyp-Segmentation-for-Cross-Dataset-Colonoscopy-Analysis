@@ -250,25 +250,28 @@ def fig_polypgen(X, out):
 
 
 def _polypgen_one(d, out, pr):
+    if "stratum" not in d:       # older result files (before 2026-12-03): map the old kinds; their frames were scored on the 768-px shrunk masks
+        d["stratum"] = d.kind.map({"single": "single_valid", "seq_pos": "seq_valid", "seq_empty": "seq_annot_neg", "neg": "neg"}).fillna(d.kind)
     cfgs = [c for c in ("raw", "consensus", "peak_gate", "zoom", "zoom+consensus") if c in set(d.config)]
     fig, ax = plt.subplots(1, 3, figsize=(16, 4.2)); kn(f"## 9. PolypGen, model {pr} (protocol_version_seed; zero-shot, research-only data; cite the three PolypGen papers)")
-    s = d[d.kind == "single"]; cs = sorted(s.dataset.unique()); w = .8 / len(cfgs)
-    kn("Dice is the mean over frames whose ground truth is non-empty AFTER loading (the PolypGen reader shrinks pictures to max side 768 and masks with nearest-neighbour, which can erase tiny masks). n = frames with GT / all frames.")
+    s = d[d.stratum == "single_valid"]; cs = sorted(s.dataset.unique()); w = .8 / len(cfgs)
+    kn("Dice is the mean over single frames whose mask file is non-empty (stratum single_valid). Since 2026-12-03 the masks are scored at the ORIGINAL resolution; files from earlier sessions used a 768-px shrink. Empty-mask frames are reported separately below.")
     kn("| centre (single frames) | n with GT / all | " + " | ".join(f"Dice {c}" for c in cfgs) + " |"); kn("|---|---|" + "---|" * len(cfgs))
     for i, c in enumerate(cfgs):
         ax[0].bar(np.arange(len(cs)) + i * w, [s[(s.dataset == k) & (s.config == c)].dice.mean() for k in cs], w, label=c)
     for k in cs: kn(f"| {k} | {int(s[(s.dataset == k) & (s.config == cfgs[0])].dice.notna().sum())} / {int((s[(s.dataset == k) & (s.config == cfgs[0])]).shape[0])} | " + " | ".join(f"{s[(s.dataset == k) & (s.config == c)].dice.mean():.3f}" for c in cfgs) + " |")
     kn(f"| all single frames | {int(s[s.config == cfgs[0]].dice.notna().sum())} / {int((s.config == cfgs[0]).sum())} | " + " | ".join(f"{s[s.config == c].dice.mean():.3f}" for c in cfgs) + " |")
     ax[0].set_xticks(np.arange(len(cs)) + .4); ax[0].set_xticklabels(cs); ax[0].set_ylabel("mean Dice"); ax[0].legend(fontsize=7); ax[0].set_title("Centres C1-C6, single frames", fontsize=10); ax[0].grid(alpha=.3, axis="y")
-    q = d[d.kind == "seq_pos"]; seqs = sorted(q.dataset.unique(), key=lambda t: int("".join(ch for ch in t if ch.isdigit())))
+    q = d[d.stratum == "seq_valid"]; seqs = sorted(q.dataset.unique(), key=lambda t: int("".join(ch for ch in t if ch.isdigit())))
     if len(q): ax[1].bar(range(len(seqs)), [q[(q.dataset == k) & (q.config == "raw")].dice.mean() for k in seqs], color="#4c72b0"); ax[1].set_xticks(range(len(seqs))); ax[1].set_xticklabels([t.replace("seq", "") for t in seqs], fontsize=6); ax[1].set_xlabel("positive sequence"); ax[1].set_ylabel("mean Dice (raw)"); ax[1].set_title("Positive sequences (each bar = one video)", fontsize=10); ax[1].grid(alpha=.3, axis="y")
     kn(); kn("False alarms on frames WITHOUT a polyp (share of frames where anything is predicted; mean predicted pixels)"); kn("| frames | n | " + " | ".join(cfgs) + " |"); kn("|---|---|" + "---|" * len(cfgs))
-    for j, (kind, nm) in enumerate((("neg", "polyp-free sequences"), ("seq_empty", "empty frames of positive sequences"))):
-        z = d[d.kind == kind]
+    for j, (kind, nm) in enumerate((("neg", "dedicated polyp-free sequences"), ("seq_annot_neg", "annotation-negative frames of positive sequences (empty mask AND empty box file)"),
+                                    ("single_emptymask", "single frames with an empty mask (cause not verified)"))):
+        z = d[d.stratum == kind]
         if z.empty: continue
         kn(f"| {nm} | {int((z.config == cfgs[0]).sum())} | " + " | ".join(f"{100 * z[z.config == c].pred_any.mean():.1f}% ({z[z.config == c].pred_area.mean():.0f} px)" for c in cfgs) + " |")
-        ax[2].bar(np.arange(len(cfgs)) + j * .4, [100 * z[z.config == c].pred_any.mean() for c in cfgs], .4, label=nm)
-    ax[2].set_xticks(np.arange(len(cfgs)) + .2); ax[2].set_xticklabels(cfgs, fontsize=7); ax[2].set_ylabel("% of frames with a false alarm"); ax[2].legend(fontsize=7); ax[2].set_title("Frames without a polyp: false alarms", fontsize=10); ax[2].grid(alpha=.3, axis="y")
+        ax[2].bar(np.arange(len(cfgs)) + j * .27, [100 * z[z.config == c].pred_any.mean() for c in cfgs], .27, label=nm[:40])
+    ax[2].set_xticks(np.arange(len(cfgs)) + .27); ax[2].set_xticklabels(cfgs, fontsize=7); ax[2].set_ylabel("% of frames with a false alarm"); ax[2].legend(fontsize=7); ax[2].set_title("Frames without a polyp: false alarms", fontsize=10); ax[2].grid(alpha=.3, axis="y")
     plt.tight_layout(); plt.savefig(os.path.join(out, f"fig_9_polypgen_{pr}.png"), dpi=150); plt.close(); kn()
 
 

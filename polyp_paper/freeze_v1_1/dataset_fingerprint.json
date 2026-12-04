@@ -1,0 +1,20 @@
+{
+ "groups": {
+  "CVC-ClinicDB": {
+   "files": 1224,
+   "bytes": 53210015,
+   "sha256": "600f65c96d8945cba446f1729d12b64d276cae5fccbfddb9c41f5a699b62a19f"
+  },
+  "Kvasir-SEG": {
+   "files": 4001,
+   "bytes": 159709769,
+   "sha256": "ebce95ff1b4fdd6f0c47f0143b51a4f54ecb7ce26405b63787b53378638545dc"
+  },
+  "PraNet_TestDataset": {
+   "files": 1596,
+   "bytes": 344137551,
+   "sha256": "cb5e94b97ed027a3657ad5e4aaef04eb0d9f96f1e5d079386be942049b2a99be"
+  }
+ },
+ "overall": "cc3d4677c2268ca70980b6ea66d0f8eb6ca340ff82f11e63eb8f0aad850fcec7"
+}
