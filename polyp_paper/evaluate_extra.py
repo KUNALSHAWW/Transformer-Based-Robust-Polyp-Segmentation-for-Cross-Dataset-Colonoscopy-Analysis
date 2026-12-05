@@ -112,7 +112,7 @@ def exp_sizeswap(models, dev, thr, sets, limit, zoom_sets=("ColonDB", "ETIS"), *
 
 
 def shrunk_dice(pred, gt, max_side=768):
-    """SENSITIVITY ONLY: Dice after the old reader's shrink (max side 768, nearest neighbour on both masks). The primary number is computed at the original resolution."""
+    """SENSITIVITY ONLY: Dice after shrinking the final BINARY prediction and the ground truth to max side 768 (nearest neighbour). This measures the effect of downsampling the masks; it is NOT a reproduction of the old pipeline, which shrank the PICTURE before inference. NaN for frames that are already <= 768 px. The primary number is computed at the original resolution."""
     if max(gt.shape) <= max_side: return float("nan")
     f = max_side / max(gt.shape); sz = (int(round(gt.shape[1] * f)), int(round(gt.shape[0] * f)))
     return prf(cv2.resize(pred.astype(np.uint8), sz, interpolation=cv2.INTER_NEAREST).astype(bool), cv2.resize(gt.astype(np.uint8), sz, interpolation=cv2.INTER_NEAREST).astype(bool))["dice"]
@@ -121,7 +121,7 @@ def shrunk_dice(pred, gt, max_side=768):
 def exp_polypgen(models, dev, thr, items, limit, pg_configs=("raw",), **_):
     """PolypGen. FROZEN primary quantity: config 'raw' (5-fold ensemble x 4 flips, probability map resized bilinearly to the ORIGINAL frame size, fixed OOF threshold),
     scored against the ORIGINAL-resolution ground truth (no shrink of picture or mask). Extra columns: the same map at the fixed thresholds .45/.50 and the Dice after
-    the old 768-px shrink (sensitivity only). Other configs (consensus, peak_gate, zoom, zoom+consensus) are exploratory and only run if requested with --pg_configs."""
+    shrinking the binary masks to 768 px (dice_binmask_shrunk768, sensitivity only). Other configs (consensus, peak_gate, zoom, zoom+consensus) are exploratory and only run if requested with --pg_configs."""
     if limit:
         seen, keep = {}, []
         for it in items:
@@ -146,7 +146,7 @@ def exp_polypgen(models, dev, thr, items, limit, pg_configs=("raw",), **_):
                 for tt, nm in ((0.45, "t45"), (0.50, "t50")):
                     mt = pf > tt; row["pred_any_" + nm] = float(mt.any())
                     if gt_ is not None: row["dice_" + nm] = prf(mt, gt_)["dice"]
-                if gt_ is not None: row["dice_shrunk768"] = shrunk_dice(m, gt_)
+                if gt_ is not None: row["dice_binmask_shrunk768"] = shrunk_dice(m, gt_)
                 row["pred_frac"] = float(m.mean())
             yield row
 
@@ -166,6 +166,7 @@ def main():
     assert a.limit or len(run_dirs) == 5, f"only {len(run_dirs)} of 5 fold checkpoints for {a.protocol}/{a.variant}/seed{a.seed}: an incomplete ensemble is not allowed"
     thr = oof_threshold(run_dirs)[0] if a.thr == "auto" else float(a.thr)
     ck_sha = {os.path.basename(d): hashlib.sha256(open(os.path.join(d, "best.pt"), "rb").read()).hexdigest() for d in run_dirs}
+    oof_sha = {os.path.basename(d): hashlib.sha256(open(os.path.join(d, "oof_probs.npz"), "rb").read()).hexdigest() for d in run_dirs}   # out-of-fold file the threshold came from
     models = load_models(run_dirs, dev)
     out = os.path.join(a.out, a.exp, a.tag or f"{a.protocol}_{a.variant}_s{a.seed}"); os.makedirs(out, exist_ok=True)
     t0 = time.time(); rows = []
@@ -182,7 +183,7 @@ def main():
     keys = list(dict.fromkeys(k for r in rows for k in r))
     with open(os.path.join(out, "per_image.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, keys); w.writeheader(); w.writerows(rows)
-    json.dump(dict(thr=thr, n_models=len(models), ckpt_sha256=ck_sha, cfg=CFG, rows=len(rows), seconds=time.time() - t0, exp=a.exp, protocol=a.protocol, variant=a.variant, seed=a.seed), open(os.path.join(out, "meta.json"), "w"), indent=1)
+    json.dump(dict(thr=thr, n_models=len(models), ckpt_sha256=ck_sha, oof_sha256=oof_sha, cfg=CFG, rows=len(rows), seconds=time.time() - t0, exp=a.exp, protocol=a.protocol, variant=a.variant, seed=a.seed), open(os.path.join(out, "meta.json"), "w"), indent=1)
     # short text summary: mean Dice per set and configuration
     import collections
     g = collections.defaultdict(list)

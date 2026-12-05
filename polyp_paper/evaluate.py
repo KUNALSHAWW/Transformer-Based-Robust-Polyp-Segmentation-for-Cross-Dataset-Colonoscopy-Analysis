@@ -106,6 +106,7 @@ def main():
     scales = tuple(float(x) for x in a.scales.split(","))
     thr, sweep = (oof_threshold(run_dirs) if a.thr == "auto" else (float(a.thr), None))
     ck_sha = {os.path.basename(d): hashlib.sha256(open(os.path.join(d, "best.pt"), "rb").read()).hexdigest() for d in run_dirs}   # ties every result file to the exact checkpoints
+    oof_sha = {os.path.basename(d): hashlib.sha256(open(os.path.join(d, "oof_probs.npz"), "rb").read()).hexdigest() for d in run_dirs}   # out-of-fold file the threshold came from
     models = load_models(run_dirs, dev); _, tests = get_protocol(a.data_root, a.protocol)
     out = os.path.join(a.out, a.protocol, a.tag or a.variant, f"seed{a.seed}"); os.makedirs(out, exist_ok=True)
     rows, t0 = [], time.time()
@@ -141,7 +142,7 @@ def main():
     for d in sorted({r["dataset"] for r in rows}):
         rr = [r for r in rows if r["dataset"] == d]
         summ[d] = {m: float(np.nanmean([r[m] for r in rr])) for m in ("dice", "iou", "precision", "recall", "f2", "hd95", "hd95_diag", "empty", "no_overlap", "n_pred_comp", "pn_dice", "pn_iou", "fb_dice", "fb_hd95", "was_empty", "dice_t45", "dice_t50") if m in rr[0]} | {"n": len(rr)}
-    json.dump(dict(thr=thr, oof_sweep=sweep, n_models=len(models), tta=not a.no_tta, summary=summ, ckpt_sha256=ck_sha, seconds=time.time() - t0), open(os.path.join(out, "summary.json"), "w"), indent=1)
+    json.dump(dict(thr=thr, oof_sweep=sweep, n_models=len(models), tta=not a.no_tta, summary=summ, ckpt_sha256=ck_sha, oof_sha256=oof_sha, seconds=time.time() - t0), open(os.path.join(out, "summary.json"), "w"), indent=1)
     print(json.dumps(summ, indent=1))
 
 

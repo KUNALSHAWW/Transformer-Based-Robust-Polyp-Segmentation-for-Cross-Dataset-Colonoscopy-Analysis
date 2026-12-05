@@ -135,7 +135,7 @@ def main():
         sha = None
     json.dump(dict(args=vars(a), model_kwargs=mk, flags=fl, best_epoch=best_ep, best_val_dice=best, epochs_run=len(hist), seconds=time.time() - t0, git=sha,
                    pretrained_encoder_sha256=pre_sha, val_names_sha=hashlib.sha256("\n".join(sorted(v["name"] for v in va)).encode()).hexdigest(), n_train=len(tr), n_val=len(va),
-                   versions=dict(torch=torch.__version__, smp=smp.__version__, albumentations=albumentations.__version__, python=sys.version.split()[0], timm=__import__('timm').__version__, numpy=np.__version__, opencv=__import__('cv2').__version__),
+                   versions=dict(torch=torch.__version__, smp=smp.__version__, albumentations=albumentations.__version__, python=sys.version.split()[0], timm=__import__('timm').__version__, sklearn=__import__('sklearn').__version__, numpy=np.__version__, opencv=__import__('cv2').__version__),
                    device=torch.cuda.get_device_name(0) if dev.type == "cuda" else "cpu"), open(os.path.join(run, "manifest.json"), "w"), indent=1)
     print("done", run, "best val dice", round(best, 4), "epoch", best_ep)
 

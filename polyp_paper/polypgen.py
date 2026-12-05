@@ -13,6 +13,7 @@ import glob, hashlib, os, sys, zipfile
 import cv2
 
 ZIP_NAME, ZIP_SHA256 = "PolypGen2021_MultiCenterData_v3.zip", "a22f956a9f0fc3f941927108a3de8217fc61f1944c7eda598536dbabc27dbff3"   # sha256 of the release used on 2026-12-03 (3,419,253,506 bytes)
+EXPECTED_FRAMES_SHA256 = "0065f0eb341401290fa459dc69952b2ede850ac832c616d8a55960415c48216c"   # sha256 of the sorted lines "name|stratum|group" of all 8,037 frames (2026-12-03 release)
 EXPECTED_STRATA = dict(single_valid=1411, single_emptymask=125, single_nomask=1, seq_valid=1710, seq_annot_neg=515, neg=4275)   # counted 2026-12-03 (LOGBOOK #43)
 
 
@@ -27,16 +28,28 @@ def download(token, dest, syn_id="syn45200214"):
         synapseutils.syncFromSynapse(syn, ent, path=dest)
     else:
         syn.get(syn_id, downloadLocation=dest)
-    for z in glob.glob(os.path.join(dest, "**", "*.zip"), recursive=True):
-        if os.path.basename(z) == ZIP_NAME:
-            h = hashlib.sha256()
-            with open(z, "rb") as f:
-                for b in iter(lambda: f.read(1 << 24), b""): h.update(b)
-            assert h.hexdigest() == ZIP_SHA256, f"PolypGen release differs from the frozen one (sha256 {h.hexdigest()})"
-            print("PolypGen zip sha256 matches the frozen release")
+    zips = [z for z in glob.glob(os.path.join(dest, "**", "*.zip"), recursive=True)]
+    verify_release_zip(zips)                                           # the EXPECTED zip must be there and must match the frozen sha256 (stops otherwise)
+    for z in zips:
         extract_needed(z, dest)
         os.remove(z)                                                   # free the disk space
     return find_root(dest)
+
+
+def verify_release_zip(zips):
+    """require the frozen release zip (name AND sha256); any other zip is ignored by the caller's analysis but never replaces it"""
+    hits = [z for z in zips if os.path.basename(z) == ZIP_NAME]
+    assert len(hits) == 1, f"the frozen PolypGen release {ZIP_NAME} was not found (found: {[os.path.basename(z) for z in zips]})"
+    h = hashlib.sha256()
+    with open(hits[0], "rb") as f:
+        for b in iter(lambda: f.read(1 << 24), b""): h.update(b)
+    assert h.hexdigest() == ZIP_SHA256, f"PolypGen release differs from the frozen one (sha256 {h.hexdigest()})"
+    print("PolypGen zip sha256 matches the frozen release")
+
+
+def frames_sha256(triples):
+    """triples = (name, stratum, group) of every frame; identity of the whole evaluation population"""
+    return hashlib.sha256(chr(10).join(sorted(f"{a}|{b}|{c}" for a, b, c in triples)).encode()).hexdigest()
 
 
 def extract_needed(zip_path, dest):
@@ -105,6 +118,7 @@ def check_strata(its):
     import collections
     got = dict(collections.Counter(i["stratum"] for i in its))
     assert got == EXPECTED_STRATA, f"PolypGen strata differ from the frozen expectation: got {got} expected {EXPECTED_STRATA}"
+    assert frames_sha256((i["name"], i["stratum"], i["group"]) for i in its) == EXPECTED_FRAMES_SHA256, "PolypGen frame identities differ from the frozen release"
 
 
 if __name__ == "__main__":
